@@ -1,0 +1,139 @@
+{% extends 'admin/base_admin.html' %}
+{% block content %}
+<div class="layui-card">
+  <div class="layui-card-header">数据采集管理</div>
+  <div class="layui-card-body">
+    <div class="layui-form" style="margin-bottom: 10px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <div class="layui-inline">
+        <input type="text" id="kw" placeholder="请输入采集关键词或需求" class="layui-input" style="width: 360px;">
+      </div>
+      <div class="layui-inline">
+        <select id="source" class="layui-select" style="width: 160px;">
+          <option value="baidu">百度新闻</option>
+          <option value="xinhua">新华四川要闻</option>
+        </select>
+      </div>
+      <div class="layui-inline">
+        <input type="number" id="count" placeholder="数量(默认30)" class="layui-input" style="width: 140px;" value="30" min="1" max="200">
+      </div>
+      <div class="layui-inline">
+        <input type="number" id="pages" placeholder="页面(默认3)" class="layui-input" style="width: 120px;" value="3" min="1" max="10">
+      </div>
+      <button class="layui-btn" id="btnStart">开始采集</button>
+      <button class="layui-btn layui-btn-primary" id="btnStop" disabled>停止</button>
+    </div>
+    <div class="layui-progress" lay-showPercent="true" style="margin: 10px 0;">
+      <div class="layui-progress-bar" lay-percent="0%" id="progressBar"></div>
+    </div>
+    <div id="statusText" style="font-size:12px; margin-bottom:10px;">未开始</div>
+    <div style="margin: 10px 0;">
+      <button class="layui-btn layui-btn-normal" id="btnStoreSelected" disabled>批量入库</button>
+    </div>
+    <style>
+      #cards { display:flex; flex-wrap:wrap; gap:20px; }
+      .card-col { width: calc(25% - 15px); }
+      .card-fixed { min-height: 300px; display:flex; }
+      .card-fixed .layui-card-body { display:flex; flex-direction:column; width:100%; }
+      .title-two-line { color:#fff; font-size:14px; margin-top:8px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    </style>
+    <div id="cards"></div>
+  </div>
+</div>
+<script>
+let jobId = null;
+let timer = null;
+const cards = document.getElementById('cards');
+const progressBar = document.getElementById('progressBar');
+const statusText = document.getElementById('statusText');
+const btnStart = document.getElementById('btnStart');
+const btnStop = document.getElementById('btnStop');
+const btnStoreSelected = document.getElementById('btnStoreSelected');
+const DEFAULT_COVER = '{{ url_for('static', filename='default/hot-news.svg') }}';
+const XINHUA_DEFAULT_COVER = '{{ url_for('static', filename='default/xinhua-hot-news.svg') }}';
+
+function render(items){
+  cards.innerHTML = '';
+  items.forEach((it, idx) => {
+    const isXinhua = (it.source||'').includes('新华') || (it.original_url||'').includes('news.cn');
+    const coverSrc = (it.cover && it.cover.trim() && /^https?:\/\//i.test(it.cover.trim())) ? it.cover.trim() : (isXinhua ? XINHUA_DEFAULT_COVER : DEFAULT_COVER);
+    const img = `<img src="${coverSrc}" style="width:100%;height:140px;object-fit:cover;border-radius:4px;"/>`;
+    const deepState = it.deep_collected ? '<span class="layui-badge layui-bg-green">已深度</span>' : '<span class="layui-badge">未深度</span>';
+    const card = document.createElement('div');
+    card.className = 'card-col';
+    card.innerHTML = `
+      <div class="layui-card card-fixed">
+        <div class="layui-card-body">
+          <label style="display:block;margin-bottom:6px;"><input type="checkbox" class="sel-item" data-index="${idx}"> 选择</label>
+          <a href="${it.original_url||'#'}" target="_blank">${img}</a>
+          <div class="title-two-line">${it.title||'无标题'}</div>
+          <div style="margin-top:4px;color:#7C8B9F;font-size:12px;">来源：${it.source||'未知来源'}</div>
+          <div style="margin-top:8px;display:flex;gap:8px;align-items:center;">
+            ${deepState}
+            <button class="layui-btn layui-btn-sm" data-index="${idx}" onclick="deep(${idx})">深度采集</button>
+            <button class="layui-btn layui-btn-sm layui-btn-primary" onclick="storeSingle(${idx})">入库</button>
+          </div>
+        </div>
+      </div>
+    `;
+    cards.appendChild(card);
+  });
+  btnStoreSelected.disabled = items.length === 0;
+}
+
+async function start(){
+  const kw = document.getElementById('kw').value.trim();
+  const count = parseInt(document.getElementById('count').value||'30');
+  const pages = parseInt(document.getElementById('pages').value||'3');
+  const source = document.getElementById('source').value || 'baidu';
+  if(!kw){ return; }
+  const res = await fetch('{{ url_for('admin.collect_start') }}', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({keyword: kw, max_count: count, max_pages: pages, source})});
+  const data = await res.json();
+  jobId = data.job_id;
+  btnStart.disabled = true; btnStop.disabled = false;
+  statusText.innerText = '采集中...';
+  timer = setInterval(poll, 1000);
+}
+
+async function poll(){
+  if(!jobId) return;
+  const res = await fetch('{{ url_for('admin.collect_status', job_id='__JOB__') }}'.replace('__JOB__', jobId));
+  const d = await res.json();
+  const pct = d.progress||0;
+  progressBar.setAttribute('lay-percent', pct + '%');
+  progressBar.style.width = pct + '%';
+  try { layui.use(['element'], function(){ var element = layui.element; element.render('progress'); }); } catch(e){}
+  render(d.items||[]);
+  if(d.running === false){
+    clearInterval(timer); timer=null; statusText.innerText = '采集完成'; btnStart.disabled=false; btnStop.disabled=true;
+  }
+}
+
+async function deep(idx){
+  if(!jobId) return;
+  const res = await fetch('{{ url_for('admin.collect_deep') }}', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({job_id: jobId, index: idx})});
+  const data = await res.json();
+  const text = (data && data.deep_summary) ? data.deep_summary : '未获取到正文';
+  const safe = text.replace(/</g,'&lt;');
+  try { layui.use(['layer'], function(){ var layer = layui.layer; layer.open({ title: '深度采集内容', area: ['800px','600px'], content: `<div style="white-space:pre-wrap;line-height:1.8;color:#7C8B9F;padding:12px;">${safe}</div>` }); }); } catch(e){}
+  await poll();
+}
+
+async function storeSelected(){
+  if(!jobId) return;
+  const boxes = Array.from(document.querySelectorAll('.sel-item'));
+  const indices = boxes.filter(b=>b.checked).map(b=>parseInt(b.dataset.index));
+  if(indices.length===0) return;
+  const res = await fetch('{{ url_for('admin.collect_store') }}', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({job_id: jobId, indices})});
+  await poll();
+}
+
+async function storeSingle(idx){
+  if(!jobId) return;
+  const res = await fetch('{{ url_for('admin.collect_store') }}', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({job_id: jobId, indices: [idx]})});
+  await poll();
+}
+
+btnStart.addEventListener('click', start);
+btnStoreSelected.addEventListener('click', storeSelected);
+</script>
+{% endblock %}

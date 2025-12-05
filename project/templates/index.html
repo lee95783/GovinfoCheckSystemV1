@@ -1,0 +1,39 @@
+{% extends 'base_layout.html' %}
+
+{% block content %}
+<style>
+  .intro { max-width: 1080px; margin: 0 auto; padding: 8px 0 24px; display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 24px; align-items: center; }
+  .intro h1 { font-size: 30px; color: #e2e8f0; font-weight: 600; letter-spacing: .5px; }
+  .intro p { color: #94a3b8; font-size: 14px; line-height: 1.9; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
+  .kpi { background: rgba(18,25,35,.9); border:1px solid #263241; border-radius:8px; padding:14px; text-align:center; }
+  .kpi .n { font-size:22px; color:#7B61FF; font-weight:600; }
+  .kpi .t { font-size:12px; color:#94a3b8; margin-top:4px; }
+  .grid { max-width:1080px; margin: 12px auto 0; display:grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .tile { background: rgba(18,25,35,.9); border:1px solid #263241; border-radius:8px; padding:16px; }
+  .tile h3 { color:#e2e8f0; font-size:16px; margin-bottom:6px; }
+  .tile p { color:#94a3b8; font-size:12px; }
+</style>
+
+<div class="intro">
+  <div>
+    <h1>政企智能舆情分析系统</h1>
+    <p>面向政务与企业的全场景舆情治理平台，支持采集、聚类、研判、预警与报告生成，强调稳定、合规与可扩展，适配内网部署与多角色协作。</p>
+    <div class="kpis">
+      <div class="kpi"><div class="n">24×7</div><div class="t">实时监测</div></div>
+      <div class="kpi"><div class="n">多源</div><div class="t">采集通道</div></div>
+      <div class="kpi"><div class="n">自动化</div><div class="t">日报周报</div></div>
+    </div>
+  </div>
+  <div class="tile">
+    <h3>系统状态</h3>
+    <p>服务正常，数据库连接稳定，任务队列空闲，可随时创建采集任务与更新规则。</p>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="tile"><h3>监测</h3><p>关键词、来源与地域维度过滤，突发事件时序跟踪。</p></div>
+  <div class="tile"><h3>洞察</h3><p>主题聚类与情感识别，事件级归档与趋势分析。</p></div>
+  <div class="tile"><h3>治理</h3><p>阈值预警与角色推送，报告生成与导出，一键留痕。</p></div>
+</div>
+{% endblock %}

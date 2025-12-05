@@ -1,0 +1,112 @@
+{% extends 'admin/base_admin.html' %}
+{% block content %}
+<div class="layui-card">
+  <div class="layui-card-header">AI 引擎管理</div>
+  <div class="layui-card-body">
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;">
+      <input id="q" class="layui-input" placeholder="搜索服务商或模型" style="width:300px;"/>
+      <button class="layui-btn" id="btnSearch">搜索</button>
+      <button class="layui-btn layui-btn-primary" id="btnRefresh">刷新</button>
+      <button class="layui-btn layui-btn-normal" id="btnAdd">新增引擎</button>
+    </div>
+    <div id="grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;"></div>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:10px;">
+      <span id="pagerInfo" style="font-size:12px;color:#7C8B9F;"></span>
+      <button class="layui-btn layui-btn-primary" id="prev">上一页</button>
+      <button class="layui-btn layui-btn-primary" id="next">下一页</button>
+    </div>
+  </div>
+  </div>
+<script>
+let page=1, size=12;
+async function load(){
+  const q = document.getElementById('q').value.trim();
+  const url = new URL('{{ url_for('admin.ai_engines_list') }}', window.location.origin);
+  url.searchParams.set('page', page); url.searchParams.set('size', size); if(q) url.searchParams.set('q', q);
+  const res = await fetch(url.toString()); const data = await res.json(); render(data);
+}
+function render(d){
+  const items = d.items||[];
+  const cards = items.map(it => `
+    <div class="layui-card" data-id="${it.id}" style="background:linear-gradient(135deg,#1C2636 0%,#1b2331 100%);">
+      <div class="layui-card-body">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div style="font-size:16px;color:#fff;">${it.provider||''}</div>
+          <span style="font-size:12px;padding:2px 6px;border-radius:2px;${it.enabled?'color:#67C23A;border:1px solid #67C23A;':'color:#FF5722;border:1px solid #FF5722;'}">${it.enabled?'启用':'停用'}</span>
+        </div>
+        <div style="margin-top:8px;color:#7C8B9F;font-size:12px;">模型：<span style="color:#fff;">${it.model_name||'-'}</span></div>
+        <div style="margin-top:4px;color:#7C8B9F;font-size:12px;">API：<span style="color:#9DC1FF;">${it.api_url||''}</span></div>
+        <div style="margin-top:4px;color:#7C8B9F;font-size:12px;">密钥：<span>${it.api_key_mask||''}</span></div>
+        <div style="margin-top:12px;display:flex;gap:8px;">
+          <button class="layui-btn layui-btn-xs" onclick="toggleEnable(${it.id}, ${it.enabled?'0':'1'})">${it.enabled?'停用':'启用'}</button>
+          <button class="layui-btn layui-btn-xs layui-btn-warm" onclick="testEngine(${it.id})">测试</button>
+          <button class="layui-btn layui-btn-xs layui-btn-normal" onclick="edit(${it.id})">编辑</button>
+          <button class="layui-btn layui-btn-xs layui-btn-danger" onclick="removeItem(${it.id})">删除</button>
+        </div>
+      </div>
+    </div>`).join('');
+  document.getElementById('grid').innerHTML = cards||'';
+  document.getElementById('pagerInfo').innerText = `共 ${d.total||0} 条，当前第 ${page} 页`;
+}
+function openForm(id, data){
+  const v = data||{};
+  const html = `
+    <div style='padding:12px;'>
+      <div style='margin-bottom:8px;'>服务商：<input id='f_provider' class='layui-input' value='${v.provider||''}'/></div>
+      <div style='margin-bottom:8px;'>API-URL：<input id='f_api_url' class='layui-input' value='${v.api_url||''}'/></div>
+      <div style='margin-bottom:8px;'>API-Key：<input id='f_api_key' class='layui-input' placeholder='不填则保持不变'/></div>
+      <div style='margin-bottom:8px;'>模型名称：<input id='f_model' class='layui-input' value='${v.model_name||''}'/></div>
+      <div style='margin-bottom:8px;'>启用：<input id='f_enabled' type='checkbox' ${v.enabled?'checked':''} /></div>
+      <button class='layui-btn' onclick='submitForm(${id||0})'>保存</button>
+    </div>`;
+  layui.use(['layer'], function(){ var layer = layui.layer; layer.open({ title: id? '编辑引擎':'新增引擎', area:['520px','420px'], content: html }); });
+}
+document.getElementById('btnAdd').addEventListener('click', function(){ openForm(null, {enabled:true}); });
+async function submitForm(id){
+  const provider = document.getElementById('f_provider').value.trim();
+  const api_url = document.getElementById('f_api_url').value.trim();
+  const api_key = document.getElementById('f_api_key').value.trim();
+  const model_name = document.getElementById('f_model').value.trim();
+  const enabled = document.getElementById('f_enabled').checked;
+  const payload = { provider, api_url, model_name, enabled };
+  if(api_key){ payload.api_key = api_key; }
+  const url = id? `{{ url_for('admin.ai_engines_update', item_id=0) }}`.replace('/0','/'+id) : `{{ url_for('admin.ai_engines_add') }}`;
+  const res = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+  if(res.ok){ load(); }
+}
+async function edit(id){
+  const card = document.querySelector(`#grid .layui-card[data-id='${id}']`);
+  const provider = card.querySelector('div div div').innerText;
+  const api_url = card.querySelector('div div:nth-child(3) span').innerText;
+  const model_name = card.querySelector('div div:nth-child(2) span').innerText;
+  const enabled = /启用/.test(card.querySelector('div span').innerText);
+  openForm(id, { provider, api_url, model_name, enabled });
+}
+async function toggleEnable(id, val){
+  await fetch(`{{ url_for('admin.ai_engines_update', item_id=0) }}`.replace('/0','/'+id), { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ enabled: !!parseInt(val) }) });
+  load();
+}
+async function removeItem(id){
+  await fetch(`{{ url_for('admin.ai_engines_delete', item_id=0) }}`.replace('/0','/'+id), { method:'POST' });
+  load();
+}
+document.getElementById('btnSearch').addEventListener('click', function(){ page=1; load(); });
+document.getElementById('btnRefresh').addEventListener('click', function(){ load(); });
+document.getElementById('prev').addEventListener('click', function(){ if(page>1){ page--; load(); } });
+document.getElementById('next').addEventListener('click', function(){ page++; load(); });
+async function testEngine(id){
+  const url = `{{ url_for('admin.ai_engines_test', item_id=0) }}`.replace('/0','/'+id);
+  try{
+    const res = await fetch(url, { method:'POST' });
+    const ret = await res.json();
+    const ok = !!(ret && ret.ok);
+    const title = ok? '测试成功':'测试失败';
+    const text = JSON.stringify(ret && ret.result ? ret.result : ret, null, 2);
+    layui.use(['layer'], function(){ var layer = layui.layer; layer.open({ title, area:['640px','480px'], content:`<pre style='padding:12px;color:#fff;background:#1C2636;overflow:auto;'>${text}</pre>` }); });
+  }catch(e){
+    layui.use(['layer'], function(){ var layer = layui.layer; layer.msg('网络错误'); });
+  }
+}
+load();
+</script>
+{% endblock %}

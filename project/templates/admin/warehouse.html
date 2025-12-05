@@ -1,0 +1,128 @@
+{% extends 'admin/base_admin.html' %}
+{% block content %}
+<div class="layui-card">
+  <div class="layui-card-header">数据仓库管理</div>
+  <div class="layui-card-body">
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;">
+      <input id="q" class="layui-input" placeholder="搜索标题或来源" style="width:300px;"/>
+      <button class="layui-btn" id="btnSearch">搜索</button>
+      <button class="layui-btn layui-btn-primary" id="btnRefresh">刷新</button>
+      <button class="layui-btn layui-btn-normal" id="btnDeepCollect">批量详细内容采集</button>
+      <button class="layui-btn layui-btn-warm" id="btnAI" disabled>AI 分析（预留）</button>
+    </div>
+    <table class="layui-table" id="tbl"></table>
+    <div style="display:flex;gap:10px;align-items:center;">
+      <span id="pagerInfo" style="font-size:12px;color:#7C8B9F;"></span>
+      <button class="layui-btn layui-btn-primary" id="prev">上一页</button>
+      <button class="layui-btn layui-btn-primary" id="next">下一页</button>
+    </div>
+  </div>
+</div>
+<script>
+let page=1, size=12;
+async function load(){
+  const q = document.getElementById('q').value.trim();
+  const url = new URL('{{ url_for('admin.warehouse_list') }}', window.location.origin);
+  url.searchParams.set('page', page); url.searchParams.set('size', size); if(q) url.searchParams.set('q', q);
+  const res = await fetch(url.toString()); const data = await res.json(); render(data);
+}
+function render(d){
+  const rows = (d.items||[]).map(it => `
+    <tr data-id="${it.id}">
+      <td style="width:36px;text-align:center;"><input type="checkbox" class="sel" value="${it.id}"/></td>
+      <td style="width:110px;">
+        <img src="${it.cover||''}" onerror="this.src='{{ url_for('static', filename='default/hot-news.svg') }}'" style="width:100px;height:60px;object-fit:cover;border-radius:4px;"/>
+      </td>
+      <td>
+        <div style="color:#fff;">${it.title||''}</div>
+        <div style="font-size:12px;color:#7C8B9F;margin-top:4px;">来源：${it.source||''} ｜ 关键词：${it.keyword||''}</div>
+        <div style="margin-top:6px;">
+          <a href="${it.original_url||'#'}" target="_blank" class="layui-btn layui-btn-xs">访问原文</a>
+          <button class="layui-btn layui-btn-xs" onclick="viewDeep(${it.id})">查看详情</button>
+          <button class="layui-btn layui-btn-xs" onclick="deepCollectSingle(${it.id})">详细内容采集</button>
+          <button class="layui-btn layui-btn-xs layui-btn-normal" onclick="editItem(${it.id})">编辑</button>
+          <button class="layui-btn layui-btn-xs layui-btn-danger" onclick="delItem(${it.id})">删除</button>
+        </div>
+      </td>
+    </tr>`).join('');
+  document.getElementById('tbl').innerHTML = `<thead><tr><th style='width:36px;'>选择</th><th>封面</th><th>内容</th></tr></thead><tbody>${rows||''}</tbody>`;
+  document.getElementById('pagerInfo').innerText = `共 ${d.total||0} 条，当前第 ${page} 页`;
+}
+async function viewDeep(id){
+  try{
+    const res = await fetch(`{{ url_for('admin.warehouse_get', item_id=0) }}`.replace('/0','/'+id));
+    const data = await res.json();
+    const title = (data && data.title)||'详情';
+    const text = (data && data.content)||'';
+    const body = (data && data.deep_collected) ? text : '未采集';
+    layui.use(['layer'], function(){ var layer = layui.layer; layer.open({ title: title, area:['720px','520px'], content:`<div style='padding:10px;white-space:pre-wrap;'>${body}</div>` }); });
+  }catch(e){}
+}
+async function editItem(id){
+  // 拉取单条（简化：从当前表格中取）
+  const row = Array.from(document.querySelectorAll('#tbl tbody tr'))[0];
+  layui.use(['layer'], function(){ var layer = layui.layer; layer.open({
+    title:'编辑条目', area:['600px','520px'], content:`
+      <div style='padding:10px;'>
+        <div style='margin-bottom:8px;'>标题：<input id='e_title' class='layui-input'/></div>
+        <div style='margin-bottom:8px;'>来源：<input id='e_source' class='layui-input'/></div>
+        <div style='margin-bottom:8px;'>原文链接：<input id='e_url' class='layui-input'/></div>
+        <div style='margin-bottom:8px;'>封面：<input id='e_cover' class='layui-input'/></div>
+        <div style='margin-bottom:8px;'>摘要：<textarea id='e_summary' class='layui-textarea' style='height:80px;'></textarea></div>
+        <div style='margin-bottom:8px;'>详情：<textarea id='e_deep' class='layui-textarea' style='height:120px;'></textarea></div>
+        <button class='layui-btn' onclick='saveItem(${id})'>保存</button>
+      </div>` }); });
+}
+async function saveItem(id){
+  const payload = { title: document.getElementById('e_title').value, source: document.getElementById('e_source').value, original_url: document.getElementById('e_url').value, cover: document.getElementById('e_cover').value, summary: document.getElementById('e_summary').value, deep_summary: document.getElementById('e_deep').value };
+  await fetch(`{{ url_for('admin.warehouse_update', item_id=0) }}`.replace('/0','/'+id), { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+  load();
+}
+async function delItem(id){
+  await fetch(`{{ url_for('admin.warehouse_delete', item_id=0) }}`.replace('/0','/'+id), { method:'POST' });
+  load();
+}
+async function deepCollect(ids){
+  try{
+    const res = await fetch(`{{ url_for('admin.warehouse_deep_collect') }}`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ ids }) });
+    const ret = await res.json();
+    if(res.ok && ret && ret.ok){
+      const msg = `采集完成：成功 ${ret.success||0} 条，失败 ${ret.fail||0} 条`;
+      layui.use(['layer'], function(){ var layer = layui.layer; layer.msg(msg); });
+      const failed = Array.isArray(ret.failed_ids)? ret.failed_ids : [];
+      const succeeded = (ids||[]).filter(id => !failed.includes(id));
+      succeeded.forEach(id => {
+        const tr = document.querySelector(`#tbl tbody tr[data-id='${id}']`);
+        if(!tr) return;
+        const titleDiv = tr.querySelector('td:nth-child(3) > div');
+        if(!titleDiv) return;
+        if(!titleDiv.querySelector('.badge-deep')){
+          const span = document.createElement('span');
+          span.className = 'badge-deep';
+          span.style.marginLeft = '6px';
+          span.style.color = '#67C23A';
+          span.style.fontSize = '12px';
+          span.textContent = '已采集';
+          titleDiv.appendChild(span);
+        }
+      });
+    }else{
+      layui.use(['layer'], function(){ var layer = layui.layer; layer.msg('采集失败'); });
+    }
+  }catch(e){
+    try{ layui.use(['layer'], function(){ var layer = layui.layer; layer.msg('网络错误'); }); }catch(_){ }
+  }
+}
+function deepCollectSingle(id){ deepCollect([id]); }
+document.getElementById('btnDeepCollect').addEventListener('click', function(){
+  const ids = Array.from(document.querySelectorAll('#tbl .sel:checked')).map(x=>parseInt(x.value)).filter(Boolean);
+  if(ids.length===0){ try{ layui.use(['layer'], function(){ var layer = layui.layer; layer.msg('请先选择条目'); }); }catch(_){ } return; }
+  deepCollect(ids);
+});
+document.getElementById('btnSearch').addEventListener('click', function(){ page=1; load(); });
+document.getElementById('btnRefresh').addEventListener('click', function(){ load(); });
+document.getElementById('prev').addEventListener('click', function(){ if(page>1){ page--; load(); } });
+document.getElementById('next').addEventListener('click', function(){ page++; load(); });
+load();
+</script>
+{% endblock %}

@@ -1,0 +1,135 @@
+{% extends 'admin/base_admin.html' %}
+{% block content %}
+<div class="layui-card">
+  <div class="layui-card-header">采集规则库</div>
+  <div class="layui-card-body">
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
+      <input id="q" class="layui-input" placeholder="按站点搜索" style="width:300px;"/>
+      <button class="layui-btn" id="btnSearch">搜索</button>
+      <button class="layui-btn layui-btn-primary" id="btnRefresh">刷新</button>
+      <button class="layui-btn layui-btn-normal" id="btnAdd">新增规则</button>
+    </div>
+    <table class="layui-table" id="tbl"></table>
+    <div style="display:flex;gap:10px;align-items:center;">
+      <span id="pagerInfo" style="font-size:12px;color:#7C8B9F;"></span>
+      <button class="layui-btn layui-btn-primary" id="prev">上一页</button>
+      <button class="layui-btn layui-btn-primary" id="next">下一页</button>
+    </div>
+  </div>
+  </div>
+<script>
+let page=1, size=12;
+async function load(){
+  const q = document.getElementById('q').value.trim();
+  const url = new URL('{{ url_for('admin.rules_list') }}', window.location.origin);
+  url.searchParams.set('page', page); url.searchParams.set('size', size); if(q) url.searchParams.set('q', q);
+  try{
+    const res = await fetch(url.toString());
+    const ct = (res.headers.get('content-type')||'').toLowerCase();
+    if(!ct.includes('application/json')){ throw new Error('not_json'); }
+    const data = await res.json(); render(data);
+  }catch(e){
+    try{ layui.use(['layer'], function(){ var layer = layui.layer; layer.msg('加载失败，可能未登录或无权限'); }); }catch(_){}
+  }
+}
+function render(d){
+  const rows = (d.items||[]).map(it => `
+    <tr>
+      <td style="width:260px;">
+        <div style="color:#fff;font-weight:600;">${it.site_name||''}</div>
+        <div style="font-size:12px;color:#7C8B9F;margin-top:4px;">站点：${it.site||''}</div>
+        <div style="font-size:12px;color:#7C8B9F;margin-top:4px;">启用：${it.enabled? '是':'否'}</div>
+      </td>
+      <td>
+        <div style="font-size:12px;color:#7C8B9F;">标题xpath</div>
+        <div style="color:#fff;">${it.title_xpath||''}</div>
+      </td>
+      <td>
+        <div style="font-size:12px;color:#7C8B9F;">详细内容xpath</div>
+        <div style="color:#fff;">${it.content_xpath||''}</div>
+      </td>
+      <td>
+        <div style="font-size:12px;color:#7C8B9F;">request headers</div>
+        <div style="color:#fff;white-space:pre-wrap;word-break:break-all;">${it.request_headers||''}</div>
+      </td>
+      <td style="width:220px;">
+        <button class="layui-btn layui-btn-xs" onclick="edit(${it.id})">编辑</button>
+        <button class="layui-btn layui-btn-xs layui-btn-danger" onclick="del(${it.id})">删除</button>
+      </td>
+    </tr>`).join('');
+  document.getElementById('tbl').innerHTML = `<thead><tr><th>站点</th><th>标题</th><th>内容</th><th>Headers</th><th>操作</th></tr></thead><tbody>${rows||''}</tbody>`;
+  document.getElementById('pagerInfo').innerText = `共 ${d.total||0} 条，当前第 ${page} 页`;
+}
+function openForm(data){
+  const d = data||{};
+  layui.use(['layer','form'], function(){ var layer = layui.layer; layer.open({
+    title:'采集规则', area:['720px','600px'], btn:['保存','取消'], yes:function(index){ save(d.id||0); return false; }, content:`
+      <div style='padding:10px;'>
+        <div style='margin-bottom:8px;'>站点名称：<input id='f_site_name' class='layui-input' value='${d.site_name||''}'/></div>
+        <div style='margin-bottom:8px;'>站点：<input id='f_site' class='layui-input' value='${d.site||''}'/></div>
+        <div style='margin-bottom:8px;'>标题xpath：<input id='f_title' class='layui-input' value='${d.title_xpath||''}'/></div>
+        <div style='margin-bottom:8px;'>详细内容xpath：<input id='f_content' class='layui-input' value='${d.content_xpath||''}'/></div>
+        <div style='margin-bottom:8px;'>request headers：<textarea id='f_headers' class='layui-textarea' style='height:160px;'>${d.request_headers||''}</textarea></div>
+        <div style='margin-bottom:8px;'>启用：<input type='checkbox' id='f_enabled' ${d.enabled? 'checked':''}/></div>
+      </div>` }); });
+}
+document.getElementById('btnAdd').addEventListener('click', function(){ openForm({enabled:true}); });
+async function save(id){
+  const payload = { site_name: document.getElementById('f_site_name').value.trim(), site: document.getElementById('f_site').value.trim(), title_xpath: document.getElementById('f_title').value.trim(), content_xpath: document.getElementById('f_content').value.trim(), request_headers: document.getElementById('f_headers').value, enabled: document.getElementById('f_enabled').checked };
+  if(!payload.site){ try{ layui.use(['layer'], function(){ var layer = layui.layer; layer.msg('请填写站点（如域名或URL关键字）'); }); }catch(e){} return; }
+  try{
+    let res;
+    if(id && id>0){
+      res = await fetch(`{{ url_for('admin.rules_update', item_id=0) }}`.replace('/0','/'+id), { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    }else{
+      res = await fetch(`{{ url_for('admin.rules_add') }}`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    }
+    if(res.ok){
+      const ct = (res.headers.get('content-type')||'').toLowerCase();
+      if(!ct.includes('application/json')){
+        try{ layui.use(['layer'], function(){ var layer = layui.layer; layer.msg('保存失败，可能未登录或无权限'); }); }catch(_){}
+      }else{
+        const ret = await res.json();
+        let newId = id && id>0 ? id : (ret && ret.id);
+        try{
+          const url = new URL('{{ url_for('admin.rules_list') }}', window.location.origin);
+          url.searchParams.set('page', 1); url.searchParams.set('size', 9999);
+          const fres = await fetch(url.toString()); const fd = await fres.json();
+          const item = (fd.items||[]).find(x=>x.id===newId);
+          if(item){
+            document.getElementById('f_headers').value = item.request_headers || '';
+          }
+          layui.use(['layer'], function(){ var layer = layui.layer; layer.msg('已规范化并保存'); });
+        }catch(e){
+          try{ layui.use(['layer'], function(){ var layer = layui.layer; layer.msg('保存成功'); }); }catch(_){}
+        }
+        page = 1; try{ document.getElementById('q').value=''; }catch(e){}; load();
+      }
+    }else{
+      const txt = await res.text();
+      try{ layui.use(['layer'], function(){ var layer = layui.layer; layer.msg('保存失败'); }); }catch(e){}
+      console.error('save failed', txt);
+    }
+  }catch(err){
+    try{ layui.use(['layer'], function(){ var layer = layui.layer; layer.msg('网络错误'); }); }catch(e){}
+    console.error(err);
+  }
+}
+async function edit(id){
+  const q = document.getElementById('q').value.trim();
+  const url = new URL('{{ url_for('admin.rules_list') }}', window.location.origin);
+  url.searchParams.set('page', 1); url.searchParams.set('size', 9999); if(q) url.searchParams.set('q', q);
+  const res = await fetch(url.toString()); const d = await res.json(); const item = (d.items||[]).find(x=>x.id===id);
+  openForm(item||{});
+}
+async function del(id){
+  await fetch(`{{ url_for('admin.rules_delete', item_id=0) }}`.replace('/0','/'+id), { method:'POST' });
+  load();
+}
+document.getElementById('btnSearch').addEventListener('click', function(){ page=1; load(); });
+document.getElementById('btnRefresh').addEventListener('click', function(){ load(); });
+document.getElementById('prev').addEventListener('click', function(){ if(page>1){ page--; load(); } });
+document.getElementById('next').addEventListener('click', function(){ page++; load(); });
+load();
+</script>
+{% endblock %}
